@@ -14,17 +14,20 @@ to any valid cover, the mean chain-break fraction and, on the QPU, the QPU
 access time.
 
 Samplers:
-  mock  Ocean's MockDWaveSampler on a Pegasus graph. Tests the embedding and
-        bookkeeping offline. It returns local minima, not a QPU distribution,
+  mock  Ocean's MockDWaveSampler on a full-size Zephyr Z(12,4) graph, the
+        Advantage2 topology, or a Pegasus P16 graph, the Advantage topology,
+        with --topology pegasus. Tests the embedding and bookkeeping offline. It returns local minima, not a QPU distribution,
         so its success rates say nothing about hardware.
   sa    Simulated annealing on the logical QUBO, no embedding. Classical
         baseline.
   qpu   DWaveSampler. Reads the API token from the Ocean config file or the
         DWAVE_API_TOKEN environment variable; never put a token in this file.
+        Picks a solver of the --topology family unless --solver names one.
         Refuses to run without --yes.
 
 Examples:
   python -m scpr_qubo.qpu_experiment --sampler mock --dry-run
+  python -m scpr_qubo.qpu_experiment --sampler mock --dry-run --topology pegasus
   python -m scpr_qubo.qpu_experiment --sampler mock --reads 200
   python -m scpr_qubo.qpu_experiment --sampler qpu --reads 1000 --yes
 """
@@ -45,6 +48,8 @@ from .qubo import QUBO, build_qubo, fix_variables, solve_qubo_exact
 
 DEFAULT_SCALES = ["default", 0.25, 0.5, 1.0, 2.0]
 TOL = 1e-6
+# Full-size graphs: Advantage2 is Zephyr Z(12,4); Advantage is Pegasus P16.
+TOPOLOGY_SHAPES = {"zephyr": [12, 4], "pegasus": [16]}
 
 
 @dataclass
@@ -163,14 +168,15 @@ def summarise(problem, sampleset):
 
 # ── samplers and embedding ──────────────────────────────────────────────────
 
-def _mock_sampler(seed=None):
+def _mock_sampler(topology="zephyr"):
     from dwave.system.testing import MockDWaveSampler
-    return MockDWaveSampler(topology_type="pegasus", topology_shape=[16])
+    return MockDWaveSampler(topology_type=topology,
+                            topology_shape=TOPOLOGY_SHAPES[topology])
 
 
-def _qpu_sampler(solver=None):
-    from dwave.system import DWaveSampler
-    return DWaveSampler(solver=solver) if solver else DWaveSampler()
+def _qpu_sampler(solver=None, topology="zephyr"):
+    import dwave.system
+    return dwave.system.DWaveSampler(solver=solver or {"topology__type": topology})
 
 
 def embed(bqm, child, seed=None):
@@ -216,7 +222,9 @@ def _plan(problems, scales, reads, sampler):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--sampler", choices=["mock", "sa", "qpu"], default="mock")
-    ap.add_argument("--solver", help="QPU solver name; default lets Ocean choose")
+    ap.add_argument("--solver", help="QPU solver name; overrides --topology")
+    ap.add_argument("--topology", choices=sorted(TOPOLOGY_SHAPES), default="zephyr",
+                    help="zephyr (Advantage2, default) or pegasus (Advantage)")
     ap.add_argument("--instances", nargs="+", help="benchmark names; default all three")
     ap.add_argument("--reads", type=int, default=100)
     ap.add_argument("--chain-scales", nargs="+", default=DEFAULT_SCALES,
@@ -245,12 +253,16 @@ def main(argv=None):
         sampler, child = SimulatedAnnealingSampler(), None
     else:
         if a.sampler == "qpu" and not a.dry_run:
-            child = _qpu_sampler(a.solver)
+            child = _qpu_sampler(a.solver, a.topology)
         else:
-            child = _mock_sampler(a.seed)  # dry-run plans against Pegasus P16
+            child = _mock_sampler(a.topology)  # full-size graph of that family
+        topo = child.properties.get("topology", {})
+        print(f"\nembedding on {topo.get('type', '?')} {topo.get('shape', '')}, "
+              f"{len(child.nodelist)} working qubits")
         from dwave.system import FixedEmbeddingComposite
 
-    rows, meta = [], {"sampler": a.sampler, "reads": a.reads, "seed": a.seed,
+    rows, meta = [], {"sampler": a.sampler, "topology": a.topology,
+                      "reads": a.reads, "seed": a.seed,
                       "penalty": a.penalty, "embeddings": {}}
     if child is not None:
         meta["solver"] = child.properties.get("chip_id", "mock")

@@ -83,12 +83,13 @@ bqm = to_bqm(build_qubo(inst))       # pass to any dimod sampler
 ```
 pip install -e ".[qpu]"
 python -m scpr_qubo.qpu_experiment --sampler mock --dry-run      # embed and plan, no sampling
-python -m scpr_qubo.qpu_experiment --sampler mock                # offline run on a simulated Pegasus graph
+python -m scpr_qubo.qpu_experiment --sampler mock                # offline run on a simulated Zephyr graph
+python -m scpr_qubo.qpu_experiment --sampler mock --topology pegasus   # same, on the Advantage topology
 python -m scpr_qubo.qpu_experiment --sampler sa                  # classical baseline, no embedding
 python -m scpr_qubo.qpu_experiment --sampler qpu --reads 1000 --yes
 ```
 
-The mock sampler returns local minima, not a QPU distribution, so its numbers test the bookkeeping and say nothing about hardware. The `qpu` sampler reads the API token from the Ocean configuration or the `DWAVE_API_TOKEN` environment variable, and refuses to submit without `--yes`. Results go to `results/` as a CSV, with the embeddings in a JSON file alongside.
+`--topology` selects the graph: `zephyr` (the default) matches Advantage2 systems and `pegasus` matches Advantage systems. On the QPU it picks a solver of that family unless `--solver` names one. The mock sampler returns local minima, not a QPU distribution, so its numbers test the bookkeeping and say nothing about hardware. The `qpu` sampler reads the API token from the Ocean configuration or the `DWAVE_API_TOKEN` environment variable, and refuses to submit without `--yes`. Results go to `results/` as a CSV, with the embeddings in a JSON file alongside.
 
 ## Layout
 

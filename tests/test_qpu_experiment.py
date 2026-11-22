@@ -108,3 +108,34 @@ def test_mock_end_to_end(tmp_path):
     for r in rows:
         assert 0.0 <= float(r["success_prob"]) <= 1.0
         assert int(r["physical_qubits"]) >= int(r["logical_vars"])
+
+
+@pytest.mark.parametrize("topology,shape", [("pegasus", [16]), ("zephyr", [12, 4])])
+def test_mock_sampler_matches_requested_topology(topology, shape):
+    pytest.importorskip("dwave.system")
+    from scpr_qubo.qpu_experiment import _mock_sampler
+    s = _mock_sampler(topology)
+    assert s.properties["topology"] == {"type": topology, "shape": shape}
+
+
+def test_qpu_sampler_filters_by_topology(monkeypatch):
+    pytest.importorskip("dwave.system")
+    import dwave.system
+    from scpr_qubo.qpu_experiment import _qpu_sampler
+    seen = {}
+
+    class Fake:
+        def __init__(self, solver=None):
+            seen["solver"] = solver
+    monkeypatch.setattr(dwave.system, "DWaveSampler", Fake)
+    _qpu_sampler(None, "zephyr")
+    assert seen["solver"] == {"topology__type": "zephyr"}
+    _qpu_sampler("Advantage2_system1.6", "zephyr")
+    assert seen["solver"] == "Advantage2_system1.6"   # an explicit name wins
+
+
+def test_dry_run_reports_topology(capsys):
+    pytest.importorskip("dwave.system")
+    assert main(["--sampler", "mock", "--dry-run", "--topology", "zephyr",
+                 "--instances", "Reduction_Demo", "--seed", "1"]) == 0
+    assert "zephyr" in capsys.readouterr().out.lower()
